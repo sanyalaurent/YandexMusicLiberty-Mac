@@ -8,6 +8,7 @@
     { name: 'FckCensorDataAdditional', url: 'https://raw.githubusercontent.com/seuyh/FckCensorDataAdditional/main/list_v2.json', format: 'storage-list', allowedTemplate: 'raw.githubusercontent.com/seuyh/FckCensorDataAdditional/refs/heads/main/tracks/%%', tracks: Object.create(null), loading: false },
     { name: 'FckCensorDataFork', url: 'https://raw.githubusercontent.com/d1343243423234/FckCensorData/main/list.json', tracks: Object.create(null), loading: false },
     { name: 'FckCensorDataKotzillac', url: 'https://raw.githubusercontent.com/kotzillac/FckCensorData/main/list.json', format: 'kotzillac', tracks: Object.create(null), loading: false },
+    { name: 'FkCensorData', url: 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/main/list_v2.json', format: 'split-storage-list', tracks: Object.create(null), loading: false },
   ];
   const aliases = { '136947783': '145749448' };
   let tracks = Object.create(null);
@@ -85,20 +86,28 @@
     try {
       const data = await fetchJson(database.url + '?t=' + Date.now());
       const next = Object.create(null);
-      if (database.format === 'storage-list') {
+      if (database.format === 'storage-list' || database.format === 'split-storage-list') {
         if (!Array.isArray(data.sources)) throw new Error('Invalid database');
         const allowedTemplate = database.allowedTemplate;
         for (const source of data.sources) {
           if (!source || !Array.isArray(source.tracksStorages)) continue;
           for (const storage of source.tracksStorages) {
             if (!storage || !Array.isArray(storage.trackIds)) continue;
-            if (storage.urlTemplate !== allowedTemplate && storage.urlTemplate !== 'https://' + allowedTemplate) continue;
+            let template = storage.urlTemplate;
+            if (database.format === 'split-storage-list') {
+              if (typeof template !== 'string') continue;
+              template = template.replace(/^https:\/\//, '');
+              if (!/^raw\.githubusercontent\.com\/fcensor-data\/FkCensorData_[0-9]{2}\/refs\/heads\/main\/tracks\/%%$/.test(template)) continue;
+            } else {
+              if (template !== allowedTemplate && template !== 'https://' + allowedTemplate) continue;
+              template = allowedTemplate;
+            }
             for (const entry of storage.trackIds) {
               const trackId = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry.id : entry;
               if (typeof trackId !== 'string' && !(typeof trackId === 'number' && Number.isSafeInteger(trackId))) continue;
               const id = String(trackId);
               if (!/^\d+$/.test(id)) continue;
-              next[id] = 'https://' + allowedTemplate.replace('%%', id);
+              next[id] = 'https://' + template.replace('%%', id);
             }
           }
         }
@@ -146,7 +155,7 @@
     ready = false;
     cache = new Map();
     try {
-      const ids = Object.keys(next);
+      const ids = Object.keys(next).filter(id => Number(id) <= 2147483647);
       const metadata = [];
       for (let offset = 0; offset < ids.length; offset += 400) {
         const batches = [];
@@ -178,7 +187,7 @@
       direct = window.__YMLibertyGetTrackUrl(id);
       if (direct) return direct;
     }
-    if (!ready) return null;
+    if (!ready || Number(id) > 2147483647) return null;
     if (cache.has(id)) return cache.get(id);
     const version = generation;
     const promise = (async () => {
