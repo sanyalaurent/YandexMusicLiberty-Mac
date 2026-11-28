@@ -223,6 +223,10 @@
   let tracks = new Map();
   let byArtist = new Map();
   let artistNames = new Map();
+  let mixedCandidates = new Map();
+  const verifiedAlbums = new Map();
+  const recoveredTracks = new Map();
+  const checkedAudio = new Map();
   const artistCache = new Map();
   let initialized = false;
 
@@ -242,20 +246,38 @@
     const nextTracks = new Map();
     const nextArtists = new Map();
     const nextNames = new Map();
+    const nextMixed = new Map();
     for (const source of Array.isArray(data.sources) ? data.sources : []) {
       const durations = new Map();
+      const audioUrls = new Map();
       for (const storage of source.tracksStorages || []) {
         if (!/^raw\.githubusercontent\.com\/fcensor-data\/FkCensorData_[0-9]{2}\/refs\/heads\/main\/tracks\/%%$/.test(String(storage.urlTemplate || '').replace(/^https:\/\//, ''))) continue;
         for (const item of storage.trackIds || []) {
           const id = idOf(item);
-          if (/^\d+$/.test(id)) durations.set(id, typeof item === 'object' ? item.durationMs : undefined);
+          if (/^\d+$/.test(id)) {
+            durations.set(id, typeof item === 'object' ? item.durationMs : undefined);
+            const template = String(storage.urlTemplate).replace(/^https:\/\//, '');
+            audioUrls.set(id, 'https://' + template.replace('%%', id));
+          }
         }
       }
       for (const [id, album] of Object.entries(source.albums || {})) {
         if (!/^\d+$/.test(id) || !album || !album.title || !Array.isArray(album.artists) || !album.artists.length || !Array.isArray(album.volumes) || !album.volumes.length) continue;
         // Synthetic albums require complete, playable synthetic tracks. Existing albums stay untouched.
         const entries = album.volumes.flat().map(idOf);
-        if (!entries.length || entries.some(trackId => Number(trackId) < 600000001000000 || !durations.has(trackId) || !source.tracks?.[trackId]?.title)) continue;
+        if (!entries.length) continue;
+        if (Number(id) < 2000000000 && album.title && album.artists.length) {
+          const replacements = new Map();
+          for (const trackId of entries) {
+            const record = source.tracks?.[trackId];
+            const url = audioUrls.get(trackId);
+            if (record?.title && url && Number.isFinite(durations.get(trackId))) {
+              replacements.set(trackId, { ...record, durationMs: durations.get(trackId), albumId: id, url });
+            }
+          }
+          if (replacements.size) nextMixed.set(id, { album, replacements });
+        }
+        if (entries.some(trackId => Number(trackId) < 600000001000000 || !durations.has(trackId) || !source.tracks?.[trackId]?.title)) continue;
         nextAlbums.set(id, album);
         for (const artist of album.artists) {
           if (!artist || !/^\d+$/.test(String(artist.id))) continue;
@@ -271,6 +293,22 @@
     tracks = nextTracks;
     byArtist = nextArtists;
     artistNames = nextNames;
+    mixedCandidates = nextMixed;
+    for (const [albumId, verified] of verifiedAlbums) {
+      const candidate = mixedCandidates.get(albumId);
+      if (!candidate || !sameAlbum(candidate.album, verified.api)) {
+        verifiedAlbums.delete(albumId);
+        for (const [trackId, track] of recoveredTracks) if (track.albumId === albumId) recoveredTracks.delete(trackId);
+        continue;
+      }
+      verified.source = candidate.album;
+      for (const [trackId, track] of recoveredTracks) {
+        if (track.albumId !== albumId) continue;
+        const current = candidate.replacements.get(trackId);
+        if (current) recoveredTracks.set(trackId, current);
+        else recoveredTracks.delete(trackId);
+      }
+    }
     console.log('[YMLiberty] restore albums=' + albums.size + ' tracks=' + tracks.size);
   }
   async function refresh() {
@@ -288,7 +326,8 @@
     if (!initialized) await Promise.race([initialization, new Promise(resolve => setTimeout(resolve, 4000))]);
   }
   function albumDto(id, withTracks, rich) {
-    const album = albums.get(String(id));
+    const verified = verifiedAlbums.get(String(id));
+    const album = albums.get(String(id)) || verified?.source;
     if (!album) return null;
     const count = album.volumes.reduce((total, volume) => total + volume.length, 0);
     const result = {
@@ -299,15 +338,20 @@
       availableForMobile: true, availablePartially: false, likesCount: 0, recent: false,
       veryImportant: false, bests: [], disclaimers: [], genre: '', sortOrder: 'asc',
     };
+    if (verified) Object.assign(result, verified.api, { id: Number(id), title: verified.api.title, artists: verified.api.artists });
+    delete result.volumes;
     if (withTracks) result.volumes = album.volumes.map(volume => volume.map(item => rich ? trackDto(idOf(item)) : { id: Number(idOf(item)) }));
     return result;
   }
   function trackDto(id) {
-    const track = tracks.get(String(id));
+    const track = tracks.get(String(id)) || recoveredTracks.get(String(id));
     if (!track) return null;
     const album = albumDto(track.albumId, false, false);
-    const volumeIndex = albums.get(track.albumId).volumes.findIndex(volume => volume.some(item => idOf(item) === String(id)));
-    const index = albums.get(track.albumId).volumes[volumeIndex].findIndex(item => idOf(item) === String(id));
+    const sourceAlbum = albums.get(track.albumId) || verifiedAlbums.get(track.albumId)?.source;
+    if (!sourceAlbum) return null;
+    const volumeIndex = sourceAlbum.volumes.findIndex(volume => volume.some(item => idOf(item) === String(id)));
+    if (volumeIndex < 0) return null;
+    const index = sourceAlbum.volumes[volumeIndex].findIndex(item => idOf(item) === String(id));
     album.trackPosition = { volume: volumeIndex + 1, index: index + 1 };
     return {
       id: Number(id), realId: String(id), title: track.title, durationMs: track.durationMs || 0,
@@ -319,6 +363,7 @@
       type: 'music', rememberPosition: false, trackSharingFlag: 'COVER_ONLY', trackSource: 'OWN',
     };
   }
+  function hasTrack(id) { return tracks.has(String(id)) || recoveredTracks.has(String(id)); }
   function albumItem(album) {
     return { type: 'album_item', data: { album: { id: album.id, title: album.title, cover: { uri: album.coverUri }, contentRestrictions: { available: true, disclaimers: [] } }, artists: album.artists.map(artist => ({ ...artist, various: !!artist.various })), releaseDate: album.releaseDate } };
   }
@@ -416,6 +461,59 @@
       if (typeof body.artists.total === 'number') body.artists.total++;
     }
   }
+  function sameAlbum(source, current) {
+    if (!source || !current || normalizedName(source.title) !== normalizedName(current.title)) return false;
+    const expected = (source.artists || []).map(artist => String(artist?.id || '')).sort();
+    const actual = (current.artists || []).map(artist => String(artist?.id || '')).sort();
+    return expected.length > 0 && expected.every(id => /^\d+$/.test(id)) && JSON.stringify(expected) === JSON.stringify(actual);
+  }
+  async function isAudioReachable(url) {
+    if ((checkedAudio.get(url) || 0) > Date.now()) return true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    try {
+      const response = await originalFetch(url, { method: 'HEAD', credentials: 'omit', signal: controller.signal });
+      if (!response.ok) return false;
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.startsWith('audio/') && !contentType.startsWith('application/octet-stream')) return false;
+      checkedAudio.set(url, Date.now() + 300000);
+      return true;
+    } catch (_) { return false; }
+    finally { clearTimeout(timeout); }
+  }
+  async function restoreMixedAlbum(id, body, rich) {
+    const candidate = mixedCandidates.get(String(id));
+    if (!candidate || !body || body.error || String(body.id) !== String(id) || !sameAlbum(candidate.album, body) || !Array.isArray(body.volumes)) return;
+    const existing = new Map(body.volumes.flat().filter(item => item && typeof item === 'object').map(item => [idOf(item), item]));
+    const pending = [];
+    for (const volume of candidate.album.volumes) for (const entry of volume) {
+      const trackId = idOf(entry);
+      if (existing.has(trackId) || !candidate.replacements.has(trackId)) continue;
+      pending.push(trackId);
+    }
+    if (!pending.length) return;
+    const checked = await Promise.all(pending.map(async trackId => {
+      const url = window.__YMLibertyGetTrackUrl?.(trackId);
+      return [trackId, typeof url === 'string' && await isAudioReachable(url)];
+    }));
+    const reachable = checked.filter(([, ok]) => ok).map(([trackId]) => trackId);
+    if (!reachable.length) return;
+    verifiedAlbums.set(String(id), { source: candidate.album, api: { ...body, volumes: undefined } });
+    for (const trackId of reachable) recoveredTracks.set(trackId, candidate.replacements.get(trackId));
+    const included = new Set();
+    const volumes = candidate.album.volumes.map(volume => volume.map(entry => {
+      const trackId = idOf(entry);
+      const old = existing.get(trackId);
+      if (old) { included.add(trackId); return old; }
+      if (!reachable.includes(trackId)) return null;
+      included.add(trackId);
+      return rich ? trackDto(trackId) : { id: Number(trackId) };
+    }).filter(Boolean));
+    for (const [trackId, item] of existing) if (!included.has(trackId)) volumes[volumes.length - 1].push(item);
+    body.volumes = volumes;
+    body.trackCount = volumes.reduce((total, volume) => total + volume.length, 0);
+    console.log('[YMLiberty] restored album tracks=' + reachable.length);
+  }
   const previousJson = Response.prototype.json;
   Response.prototype.json = async function () {
     const data = await previousJson.call(this);
@@ -423,6 +521,14 @@
     try {
       const url = new URL(this.url);
       const parts = url.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'albums' && parts[2] === 'with-tracks') {
+        await waitForMetadata();
+        const body = bodyOf(data);
+        const hint = url.searchParams.get('richTracks');
+        const rich = hint === 'true' || (hint !== 'false' && (body?.volumes || []).some(volume => volume.some(track => track && typeof track === 'object' && typeof track.title === 'string')));
+        await restoreMixedAlbum(parts[1], body, rich);
+        return data;
+      }
       if (parts[0] === 'search') {
         await waitForMetadata();
         await restoreArtistSearch(url, bodyOf(data));
@@ -462,7 +568,7 @@
     }
     if (parts[0] === 'tracks') {
       await waitForMetadata();
-      if (parts.length === 2 && tracks.has(idOf(parts[1]))) return asResponse(urlString, [trackDto(idOf(parts[1]))], raw);
+      if (parts.length === 2 && hasTrack(idOf(parts[1]))) return asResponse(urlString, [trackDto(idOf(parts[1]))], raw);
       if (parts.length === 1) {
         const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
         if (method !== 'GET' && method !== 'HEAD') {
@@ -486,7 +592,7 @@
               }
               const ids = value.split(',');
               requested.push(...ids);
-              const ordinary = ids.filter(id => !tracks.has(idOf(id)));
+              const ordinary = ids.filter(id => !hasTrack(idOf(id)));
               if (ordinary.length !== ids.length) hasSynthetic = true;
               if (ordinary.length) { hasOriginal = true; next.append(key, ordinary.join(',')); }
             }
@@ -510,7 +616,7 @@
                 if (!response.ok) return response;
                 fetched = bodyOf(await originalJson.call(response)) || [];
               }
-              const ordered = requested.map(id => tracks.has(idOf(id)) ? trackDto(idOf(id)) : fetched.find(track => idOf(track) === idOf(id))).filter(Boolean);
+              const ordered = requested.map(id => hasTrack(idOf(id)) ? trackDto(idOf(id)) : fetched.find(track => idOf(track) === idOf(id))).filter(Boolean);
               return asResponse(urlString, ordered, raw);
             }
           }
@@ -518,9 +624,9 @@
         const field = url.searchParams.has('track-ids') ? 'track-ids' : url.searchParams.has('trackIds') ? 'trackIds' : null;
         if (field) {
           const requested = url.searchParams.get(field).split(',');
-          const synthetic = requested.filter(id => tracks.has(idOf(id)));
+          const synthetic = requested.filter(id => hasTrack(idOf(id)));
           if (synthetic.length) {
-            const other = requested.filter(id => !tracks.has(idOf(id)));
+            const other = requested.filter(id => !hasTrack(idOf(id)));
             let fetched = [];
             if (other.length) {
               url.searchParams.set(field, other.join(','));
@@ -528,7 +634,7 @@
               if (!response.ok) return response;
               fetched = bodyOf(await originalJson.call(response)) || [];
             }
-            const ordered = requested.map(id => tracks.has(idOf(id)) ? trackDto(idOf(id)) : fetched.find(track => idOf(track) === idOf(id))).filter(Boolean);
+            const ordered = requested.map(id => hasTrack(idOf(id)) ? trackDto(idOf(id)) : fetched.find(track => idOf(track) === idOf(id))).filter(Boolean);
             return asResponse(urlString, ordered, raw);
           }
         }
