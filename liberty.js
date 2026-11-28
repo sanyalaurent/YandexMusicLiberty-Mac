@@ -229,6 +229,301 @@
   const checkedAudio = new Map();
   const artistCache = new Map();
   let initialized = false;
+  let primaryData = { sources: [] };
+  let extraAlbums = [];
+  let localAlbums = [];
+  // Locally curated, identity-matched recordings; audio allowlist is exact, not a wildcard.
+  const localCatalog = [
+  {
+    "id": "989000000001",
+    "title": "ОЙДА",
+    "artist": "Oxxxymiron",
+    "artist_id": "249991",
+    "year": "2022",
+    "releaseDate": "2022-09-16T07:00:00Z",
+    "cover": "is1-ssl.mzstatic.com/image/thumb/Music122/v4/fc/b6/9f/fcb69f0f-8df5-ea24-1572-6b2ebe40da3f/0.jpg/%%bb.jpg",
+    "tracks": [
+      {
+        "id": "989000000002",
+        "title": "ОЙДА",
+        "audioUrl": "https://lmusic.kz/api/stream/93402",
+        "verifiedDurationMs": 142588
+      }
+    ]
+  },
+  {
+    "id": "989000000100",
+    "title": "ДО ТОГО КАК СТАЛ ИЗВЕСТЕН",
+    "artist": "MORGENSHTERN",
+    "artist_id": "5781113",
+    "year": "2018",
+    "releaseDate": "2018-10-01T07:00:00Z",
+    "cover": "is1-ssl.mzstatic.com/image/thumb/Music124/v4/c4/da/7a/c4da7adb-f032-a09e-a898-4825398c1d10/cover.jpg/%%bb.jpg",
+    "tracks": [
+      {
+        "id": "989000000101",
+        "title": "Привет я Алишер",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4Ny8zNTc3NDg3Lm1wMw==",
+        "verifiedDurationMs": 151536
+      },
+      {
+        "id": "989000000102",
+        "title": "Я пиздатый",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4OC8zNTc3NDg4Lm1wMw==",
+        "verifiedDurationMs": 113554
+      },
+      {
+        "id": "989000000103",
+        "title": "Если я спал с тобой",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4OS8zNTc3NDg5Lm1wMw==",
+        "verifiedDurationMs": 215954
+      },
+      {
+        "id": "989000000104",
+        "title": "Мы так молоды",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5MC8zNTc3NDkwLm1wMw==",
+        "verifiedDurationMs": 157048
+      },
+      {
+        "id": "989000000105",
+        "title": "Кисоньке",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5MS8zNTc3NDkxLm1wMw==",
+        "verifiedDurationMs": 168751
+      },
+      {
+        "id": "989000000106",
+        "title": "Братосын",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Mi8zNTc3NDkyLm1wMw==",
+        "verifiedDurationMs": 201744
+      },
+      {
+        "id": "989000000107",
+        "title": "Пиво и скейтборд",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5My8zNTc3NDkzLm1wMw==",
+        "verifiedDurationMs": 215536
+      },
+      {
+        "id": "989000000108",
+        "title": "Молодость",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5NC8zNTc3NDk0Lm1wMw==",
+        "verifiedDurationMs": 133224
+      },
+      {
+        "id": "989000000109",
+        "title": "Я хороший",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5NS8zNTc3NDk1Lm1wMw==",
+        "verifiedDurationMs": 181446
+      },
+      {
+        "id": "989000000110",
+        "title": "Когда буду умирать",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Ni8zNTc3NDk2Lm1wMw==",
+        "verifiedDurationMs": 243043
+      },
+      {
+        "id": "989000000111",
+        "title": "Сон",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Ny8zNTc3NDk3Lm1wMw==",
+        "verifiedDurationMs": 191974
+      },
+      {
+        "id": "989000000112",
+        "title": "Я бы хотел",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5OC8zNTc3NDk4Lm1wMw==",
+        "verifiedDurationMs": 159530
+      },
+      {
+        "id": "989000000113",
+        "title": "Танцуй",
+        "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5OS8zNTc3NDk5Lm1wMw==",
+        "verifiedDurationMs": 224549
+      }
+    ]
+  },
+  {
+    "id": "989000000200",
+    "title": "Улыбнись, дурак!",
+    "artist": "MORGENSHTERN",
+    "artist_id": "5781113",
+    "year": "2018",
+    "releaseDate": "2018-12-12T08:00:00Z",
+    "cover": "is1-ssl.mzstatic.com/image/thumb/Music124/v4/6e/cd/09/6ecd092e-7a3a-2b70-b25f-1138e34ebdb5/cover.jpg/%%bb.jpg",
+    "tracks": [
+      {
+        "id": "989000000201",
+        "title": "Улыбнись, дурак!",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0NC8zNjE3MzQ0Lm1wMw==",
+        "verifiedDurationMs": 75207
+      },
+      {
+        "id": "989000000202",
+        "title": "Буду твоей пальмой!",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0MC8zNjE3MzQwLm1wMw==",
+        "verifiedDurationMs": 194090
+      },
+      {
+        "id": "989000000203",
+        "title": "So High!",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzMzOS8zNjE3MzM5Lm1wMw==",
+        "verifiedDurationMs": 185260
+      },
+      {
+        "id": "989000000204",
+        "title": "Пам Пам Пам!",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0Mi8zNjE3MzQyLm1wMw==",
+        "verifiedDurationMs": 142759
+      },
+      {
+        "id": "989000000205",
+        "title": "Вечный сон",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0MS8zNjE3MzQxLm1wMw==",
+        "verifiedDurationMs": 205714
+      },
+      {
+        "id": "989000000206",
+        "title": "Первый раз",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0My8zNjE3MzQzLm1wMw==",
+        "verifiedDurationMs": 271778
+      },
+      {
+        "id": "989000000207",
+        "title": "Зеленоглазые деффки!",
+        "audioUrl": "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzMyMy8zNjE3MzIzLm1wMw==",
+        "verifiedDurationMs": 205035
+      }
+    ]
+  }
+];
+  const localAllowedUrls = new Set([
+  "https://lmusic.kz/api/stream/93402",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4Ny8zNTc3NDg3Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4OC8zNTc3NDg4Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4OS8zNTc3NDg5Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5MC8zNTc3NDkwLm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5MS8zNTc3NDkxLm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Mi8zNTc3NDkyLm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5My8zNTc3NDkzLm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5NC8zNTc3NDk0Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5NS8zNTc3NDk1Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Ni8zNTc3NDk2Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5Ny8zNTc3NDk3Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5OC8zNTc3NDk4Lm1wMw==",
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ5OS8zNTc3NDk5Lm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0NC8zNjE3MzQ0Lm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0MC8zNjE3MzQwLm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzMzOS8zNjE3MzM5Lm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0Mi8zNjE3MzQyLm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0MS8zNjE3MzQxLm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzM0My8zNjE3MzQzLm1wMw==",
+  "https://dl3s4.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjE3LzMyMy8zNjE3MzIzLm1wMw=="
+]);
+  let extraUrls = new Map();
+  const mediaCache = new Map();
+  const sourceUrl = 'https://raw.githubusercontent.com/Sup4ik-cmd/ymc-replacements/main/manifest.json';
+  const mediaRoot = 'https://raw.githubusercontent.com/Sup4ik-cmd/ymc-replacements/main/tracks/';
+  const previousUrl = window.__YMLibertyGetTrackUrl;
+  window.__YMLibertyGetTrackUrl = id => extraUrls.get(String(id)) || previousUrl?.(id) || null;
+  let extraLoading = false;
+
+  function verifiedDuration(url) {
+    const cached = mediaCache.get(url);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = new Promise(resolve => {
+      let audio, timer, finished = false;
+      const done = duration => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        if (audio) { audio.onloadedmetadata = null; audio.onerror = null; audio.removeAttribute('src'); audio.load(); }
+        mediaCache.set(url, { value: Promise.resolve(duration), until: Date.now() + (duration ? 1800000 : 60000) });
+        resolve(duration);
+      };
+      try {
+        audio = document.createElement('audio');
+        audio.preload = 'metadata';
+        audio.crossOrigin = 'anonymous';
+        audio.onloadedmetadata = () => {
+          const ms = Math.round(audio.duration * 1000);
+          done(Number.isFinite(ms) && ms >= 1000 && ms <= 3600000 ? ms : null);
+        };
+        audio.onerror = () => done(null);
+        timer = setTimeout(() => done(null), 15000);
+        audio.src = url;
+        audio.load();
+      } catch (_) { done(null); }
+    });
+    mediaCache.set(url, { value, until: Date.now() + 15000 });
+    return value;
+  }
+  async function refreshLocal() {
+    const jobs = localCatalog.flatMap(a => a.tracks);
+    const durations = new Map();
+    let index = 0;
+    await Promise.all(Array.from({length: Math.min(4, jobs.length)}, async () => {
+      while (index < jobs.length) {
+        const track = jobs[index++];
+        if (!localAllowedUrls.has(track.audioUrl)) continue;
+        const duration = await verifiedDuration(track.audioUrl);
+        if (duration && Math.abs(duration - track.verifiedDurationMs) <= 4000) durations.set(track.id, duration);
+      }
+    }));
+    const accepted = localCatalog.filter(a => a.tracks.every(t => durations.has(t.id))).map(a => ({...a, tracks: a.tracks.map(t => ({...t, durationMs: durations.get(t.id)}))}));
+    // A transient source outage must not silently remove previously available releases.
+    for (const previous of localAlbums) if (!accepted.some(a => a.id === previous.id)) accepted.push(previous);
+    localAlbums = accepted;
+    buildState(primaryData);
+  }
+  async function refreshExtra() {
+    if (extraLoading) return;
+    extraLoading = true;
+    try {
+      const response = await originalFetch(sourceUrl + '?t=' + Date.now(), { credentials: 'omit' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await originalJson.call(response);
+      await Promise.race([initialization, new Promise(resolve => setTimeout(resolve, 4000))]);
+      if (!Array.isArray(data.albums) || data.albums.length > 1000) throw new Error('invalid album list');
+      const candidates = [];
+      const albumIds = new Set(), trackIds = new Set();
+      for (const a of data.albums) {
+        const id = String(a?.id || ''), artistId = String(a?.artist_id || '');
+        if (!/^990[0-9]{9}$/.test(id) || albumIds.has(id) || !/^[0-9]{1,10}$/.test(artistId) || typeof a.title !== 'string' || !a.title.trim() || a.title.length > 200 || typeof a.artist !== 'string' || !a.artist.trim() || a.artist.length > 200 || !/^(19|20)[0-9]{2}$/.test(String(a.year)) || !Array.isArray(a.tracks) || !a.tracks.length || a.tracks.length > 100) continue;
+        if ((byArtist.get(artistId) || []).some(existing => !existing.startsWith('990') && !existing.startsWith('989') && normalizedName(albums.get(existing)?.title) === normalizedName(a.title))) continue;
+        const cover = String(a.cover || '');
+        if (!/^t2\.genius\.com\/unsafe\/%%\/https%3A%2F%2Fimages\.genius\.com%2F[0-9a-f]{32}\.1000x1000x1\.(?:jpg|png)$/i.test(cover)) continue;
+        const ids = new Set();
+        const valid = a.tracks.every(t => {
+          const tid = String(t?.id || ''), file = String(t?.file || '');
+          if (!/^990[0-9]{9}$/.test(tid) || !/^[0-9]{1,15}$/.test(file) || ids.has(tid) || trackIds.has(tid) || typeof t.title !== 'string' || !t.title.trim() || t.title.length > 200) return false;
+          ids.add(tid); return true;
+        });
+        if (!valid) continue;
+        albumIds.add(id); for (const tid of ids) trackIds.add(tid);
+        candidates.push(a);
+      }
+      const jobs = [];
+      for (const a of candidates) for (const t of a.tracks) jobs.push(t);
+      if (jobs.length > 500) throw new Error('too many tracks');
+      let index = 0;
+      const durations = new Map();
+      await Promise.all(Array.from({length: Math.min(4, jobs.length)}, async () => {
+        while (index < jobs.length) {
+          const track = jobs[index++];
+          const duration = await verifiedDuration(mediaRoot + track.file);
+          durations.set(String(track.id), duration);
+        }
+      }));
+      const accepted = candidates.filter(a => a.tracks.every(t => durations.get(String(t.id)))).map(a => ({...a, tracks: a.tracks.map(t => ({...t, durationMs: durations.get(String(t.id))}))}));
+      // Keep a previously verified album on transient media failure only while its source identity stays the same.
+      for (const old of extraAlbums) {
+        const current = candidates.find(a => String(a.id) === String(old.id));
+        if (!current || accepted.some(a => String(a.id) === String(old.id))) continue;
+        if (current.title === old.title && String(current.artist_id) === String(old.artist_id) && current.tracks.length === old.tracks.length && current.tracks.every((t, i) => String(t.id) === String(old.tracks[i].id) && String(t.file) === String(old.tracks[i].file) && t.title === old.tracks[i].title)) accepted.push(old);
+      }
+      extraAlbums = accepted;
+      if (primaryData) buildState(primaryData);
+    } catch (error) { console.log('[YMLiberty] additional metadata error ' + String(error)); }
+    finally { extraLoading = false; }
+  }
 
   function bodyOf(data) {
     return data && typeof data === 'object' && !Array.isArray(data) && 'result' in data ? data.result : data;
@@ -289,6 +584,22 @@
         for (const trackId of entries) nextTracks.set(trackId, { ...source.tracks[trackId], durationMs: durations.get(trackId), albumId: id });
       }
     }
+    const nextUrls = new Map();
+    for (const a of [...extraAlbums, ...localAlbums]) {
+      const id = String(a.id), artistId = String(a.artist_id);
+      if (nextAlbums.has(id) || a.tracks.some(t => nextTracks.has(String(t.id)))) continue;
+      if ((nextArtists.get(artistId) || []).some(existing => normalizedName(nextAlbums.get(existing)?.title) === normalizedName(a.title))) continue;
+      const artist = { id: Number(artistId), name: a.artist, various: false, composer: false };
+      nextAlbums.set(id, {title: a.title, artists: [artist], releaseDate: a.releaseDate || a.year + '-01-01T00:00:00.000Z', coverUri: a.cover, volumes: [a.tracks.map(t => ({id: String(t.id)}))]});
+      if (!nextArtists.has(artistId)) nextArtists.set(artistId, []);
+      nextArtists.get(artistId).push(id); nextNames.set(artistId, a.artist);
+      for (const t of a.tracks) {
+        const tid = String(t.id);
+        nextTracks.set(tid, {title: t.title, artists: [artist], durationMs: t.durationMs, albumId: id});
+        nextUrls.set(tid, t.audioUrl || mediaRoot + t.file);
+      }
+    }
+    extraUrls = nextUrls;
     albums = nextAlbums;
     tracks = nextTracks;
     byArtist = nextArtists;
@@ -315,13 +626,18 @@
     try {
       const response = await originalFetch(manifestUrl + '?t=' + Date.now(), { credentials: 'omit' });
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      buildState(await originalJson.call(response));
+      primaryData = await originalJson.call(response);
+      buildState(primaryData);
     } catch (error) {
       console.log('[YMLiberty] restore metadata error ' + String(error));
     } finally { initialized = true; }
   }
   const initialization = refresh();
   setInterval(refresh, 300000);
+  refreshExtra();
+  refreshLocal();
+  setInterval(refreshExtra, 300000);
+  setInterval(refreshLocal, 300000);
   async function waitForMetadata() {
     if (!initialized) await Promise.race([initialization, new Promise(resolve => setTimeout(resolve, 4000))]);
   }
@@ -390,11 +706,11 @@
         list.push({ id: 'artist_albums', type: 'ARTIST_ALBUMS', data: { title: 'Популярные альбомы', showPolicy: 'SHOW_AND_LOAD', viewAllAction: { deeplink: 'yandexmusic://artist/' + artistId + '/all/albums', weblink: '/artist/' + artistId + '/albums' }, source: { uri: '/artists/' + artistId + '/blocks/artist-albums', countWeb: 0, count: 0 } } });
       }
     } else if (path === 'artist-albums' && Array.isArray(body.items)) {
-      for (const id of ids) if (!body.items.some(item => idOf(item?.data?.album) === id)) body.items.push(albumItem(albumDto(id, false, false)));
+      for (const id of ids) if (!body.items.some(item => idOf(item?.data?.album) === id || ((id.startsWith('990') || id.startsWith('989')) && normalizedName(item?.data?.album?.title) === normalizedName(albums.get(id)?.title)))) body.items.push(albumItem(albumDto(id, false, false)));
     } else if ((path === 'direct-albums' || path === 'safe-direct-albums') && page === 0) {
       const list = Array.isArray(body) ? body : body.albums;
       if (!Array.isArray(list)) return;
-      const added = ids.filter(id => !list.some(album => idOf(album) === id));
+      const added = ids.filter(id => !list.some(album => idOf(album) === id || ((id.startsWith('990') || id.startsWith('989')) && normalizedName(album.title) === normalizedName(albums.get(id)?.title))));
       for (const id of added) list.push(albumDto(id, false, false));
       list.sort((a, b) => Date.parse(b.releaseDate || '1970-01-01') - Date.parse(a.releaseDate || '1970-01-01'));
       if (body.pager && typeof body.pager.total === 'number') body.pager.total += added.length;
