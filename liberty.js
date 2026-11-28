@@ -4,7 +4,8 @@
   const databases = [
     { name: 'Liberty', url: 'https://raw.githubusercontent.com/gagayhhad-tech/ym-liberty-db/refs/heads/main/list.json', tracks: Object.create(null), loading: false },
     { name: 'FckCensorData', url: 'https://raw.githubusercontent.com/Hazzz895/FckCensorData/main/list.json', tracks: Object.create(null), loading: false },
-    { name: 'FckCensorDataAdditional', url: 'https://raw.githubusercontent.com/seuyh/FckCensorDataAdditional/main/list_v2.json', format: 'storage-list', tracks: Object.create(null), loading: false },
+    { name: 'FckCensorDataV2', url: 'https://raw.githubusercontent.com/Hazzz895/FckCensorData/main/list_v2.json', format: 'storage-list', allowedTemplate: 'raw.githubusercontent.com/Hazzz895/FckCensorData/refs/heads/main/tracks/%%', tracks: Object.create(null), loading: false },
+    { name: 'FckCensorDataAdditional', url: 'https://raw.githubusercontent.com/seuyh/FckCensorDataAdditional/main/list_v2.json', format: 'storage-list', allowedTemplate: 'raw.githubusercontent.com/seuyh/FckCensorDataAdditional/refs/heads/main/tracks/%%', tracks: Object.create(null), loading: false },
     { name: 'FckCensorDataFork', url: 'https://raw.githubusercontent.com/d1343243423234/FckCensorData/main/list.json', tracks: Object.create(null), loading: false },
     { name: 'FckCensorDataKotzillac', url: 'https://raw.githubusercontent.com/kotzillac/FckCensorData/main/list.json', format: 'kotzillac', tracks: Object.create(null), loading: false },
   ];
@@ -66,7 +67,11 @@
     if (!Array.isArray(payload.result)) throw new Error('Invalid metadata');
     return payload.result;
   }
-  window.__YMLibertyGetTrackUrl = id => tracks[String(id)] || tracks[aliases[String(id)]] || (String(id) === '35699152' ? 'https://lmusic.kz/api/stream/72466' : null);
+  const individualTracks = {
+    '35699152': 'https://lmusic.kz/api/stream/72466',
+    '40249951': 'https://lmusic.kz/api/stream/280999',
+  };
+  window.__YMLibertyGetTrackUrl = id => tracks[String(id)] || tracks[aliases[String(id)]] || individualTracks[String(id)] || null;
   function combinedTracks() {
     const combined = Object.create(null);
     for (let index = databases.length - 1; index >= 0; index--) {
@@ -82,13 +87,14 @@
       const next = Object.create(null);
       if (database.format === 'storage-list') {
         if (!Array.isArray(data.sources)) throw new Error('Invalid database');
-        const allowedTemplate = 'raw.githubusercontent.com/seuyh/FckCensorDataAdditional/refs/heads/main/tracks/%%';
+        const allowedTemplate = database.allowedTemplate;
         for (const source of data.sources) {
           if (!source || !Array.isArray(source.tracksStorages)) continue;
           for (const storage of source.tracksStorages) {
             if (!storage || !Array.isArray(storage.trackIds)) continue;
             if (storage.urlTemplate !== allowedTemplate && storage.urlTemplate !== 'https://' + allowedTemplate) continue;
-            for (const trackId of storage.trackIds) {
+            for (const entry of storage.trackIds) {
+              const trackId = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry.id : entry;
               if (typeof trackId !== 'string' && !(typeof trackId === 'number' && Number.isSafeInteger(trackId))) continue;
               const id = String(trackId);
               if (!/^\d+$/.test(id)) continue;
