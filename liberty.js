@@ -795,6 +795,57 @@
       if (typeof body.artists.total === 'number') body.artists.total++;
     }
   }
+  function searchWords(value) {
+    return normalizedName(value).replace(/ё/gu, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/u).filter(Boolean);
+  }
+  function trackMatchesSearch(queryWords, title, artists) {
+    const plainTitle = String(title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '');
+    const baseWords = searchWords(plainTitle);
+    if (!queryWords.length || !baseWords.length || baseWords.some(word => !queryWords.includes(word))) return false;
+    // A one-word title must be searched in full; partial substrings never match.
+    const terms = new Set(searchWords([title, ...(artists || []).map(a => a?.name || '')].join(' ')));
+    return queryWords.every(word => terms.has(word));
+  }
+  async function restoreTrackSearch(url, body) {
+    if (url.pathname !== '/search/instant/mixed' || !body || !Array.isArray(body.results)) return;
+    if (Number(url.searchParams.get('page') || 0) !== 0 || url.searchParams.get('onlyCounters') === 'true') return;
+    const filter = String(url.searchParams.get('filter') || '').toLowerCase();
+    const types = url.searchParams.getAll('type').flatMap(value => value.toLowerCase().split(','));
+    if (filter && !['all', 'top', 'track', 'tracks'].includes(filter)) return;
+    if (types.length && !types.some(type => ['all', 'track', 'tracks'].includes(type))) return;
+    const words = searchWords(url.searchParams.get('text') || body.text);
+    if (!words.length || words.join('').length < 4) return;
+
+    // Local releases are usually validated in the background. For an early search,
+    // verify a matching single-track release on demand without waiting for every album.
+    for (const album of localCatalog) {
+      if (album.tracks.length !== 1 || localAlbums.some(existing => existing.id === album.id)) continue;
+      const track = album.tracks[0];
+      if (!trackMatchesSearch(words, track.title, [{name: album.artist}]) || !localAllowedUrls.has(track.audioUrl)) continue;
+      const duration = await Promise.race([verifiedDuration(track.audioUrl), new Promise(resolve => setTimeout(() => resolve(null), 3000))]);
+      if (duration && Math.abs(duration - track.verifiedDurationMs) <= 4000) {
+        if (!localAlbums.some(existing => existing.id === album.id)) localAlbums.push({...album, tracks: [{...track, durationMs: duration}]});
+        buildState(primaryData);
+      }
+    }
+    const added = [];
+    for (const [id, track] of tracks) {
+      if (!trackMatchesSearch(words, track.title, track.artists)) continue;
+      const dto = trackDto(id);
+      if (!dto) continue;
+      const alreadyPresent = body.results.some(item => {
+        const native = item?.type === 'track' && item.track;
+        if (!native) return false;
+        if (String(native.id) === id) return true;
+        const title = searchWords(String(native.title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '')).join(' ');
+        const ours = searchWords(String(dto.title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '')).join(' ');
+        return title === ours && (native.artists || []).some(a => (dto.artists || []).some(b => String(a.id) === String(b.id)));
+      });
+      if (!alreadyPresent) added.push({type: 'track', track: dto});
+      if (added.length >= 5) break;
+    }
+    body.results.unshift(...added);
+  }
   function sameAlbum(source, current) {
     if (!source || !current || normalizedName(source.title) !== normalizedName(current.title)) return false;
     const expected = (source.artists || []).map(artist => String(artist?.id || '')).sort();
@@ -866,6 +917,7 @@
       if (parts[0] === 'search') {
         await waitForMetadata();
         await restoreArtistSearch(url, bodyOf(data));
+        await restoreTrackSearch(url, bodyOf(data));
         return data;
       }
       if (parts[0] !== 'artists' || !/^\d+$/.test(parts[1] || '')) return data;
