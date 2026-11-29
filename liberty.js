@@ -234,6 +234,23 @@
   let localAlbums = [];
   // Locally curated, identity-matched recordings; audio allowlist is exact, not a wildcard.
   const localCatalog = [
+{
+  "id": "989000000300",
+  "title": "Голубая луна",
+  "artist": "Борис Моисеев",
+  "artist_id": "41217",
+  "year": "2013",
+  "releaseDate": "2013-07-20T12:00:00Z",
+  "cover": "is1-ssl.mzstatic.com/image/thumb/Music126/v4/22/62/34/22623430-ab57-ba10-f16c-559fa3d0ff93/65d4e7cb-6bea-49c4-b4a3-f86ab7ba01eb.jpg/%%bb.jpg",
+  "tracks": [
+    {
+      "id": "989000000301",
+      "title": "Голубая луна (feat. Николай Трубач)",
+      "audioUrl": "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjI3LzI0Mi8zNjI3MjQyLm1wMw==",
+      "verifiedDurationMs": 275750
+    }
+  ]
+},
   {
     "id": "989000000001",
     "title": "ОЙДА",
@@ -395,6 +412,7 @@
   }
 ];
   const localAllowedUrls = new Set([
+  "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjI3LzI0Mi8zNjI3MjQyLm1wMw==",
   "https://lmusic.kz/api/stream/93402",
   "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4Ny8zNTc3NDg3Lm1wMw==",
   "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4OC8zNTc3NDg4Lm1wMw==",
