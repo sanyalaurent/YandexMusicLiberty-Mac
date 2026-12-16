@@ -235,6 +235,23 @@
   // Locally curated, identity-matched recordings; audio allowlist is exact, not a wildcard.
   const localCatalog = [
 {
+  "id": "989000000400",
+  "title": "Кооператив «Лебединое озеро»",
+  "artist": "Noize MC",
+  "artist_id": "160970",
+  "year": "2023",
+  "releaseDate": "2023-04-14T00:00:00Z",
+  "cover": "is1-ssl.mzstatic.com/image/thumb/Music116/v4/10/77/8f/10778f1b-9ca4-7b68-8a50-3794e04eb3f5/0.jpg/%%bb.jpg",
+  "tracks": [
+    {
+      "id": "989000000401",
+      "title": "Кооператив «Лебединое озеро»",
+      "audioUrl": "https://cdn.livemuz.com/music/tracks/269517/kooperativ-lebedinoe-ozero.mp3",
+      "verifiedDurationMs": 188248
+    }
+  ]
+},
+{
   "id": "989000000300",
   "title": "Голубая луна",
   "artist": "Борис Моисеев",
@@ -412,6 +429,7 @@
   }
 ];
   const localAllowedUrls = new Set([
+  "https://cdn.livemuz.com/music/tracks/269517/kooperativ-lebedinoe-ozero.mp3",
   "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNjI3LzI0Mi8zNjI3MjQyLm1wMw==",
   "https://lmusic.kz/api/stream/93402",
   "https://dl3s5.hitparad.fm/aHR0cDovL2YubXAzcG9pc2submV0L21wMy8wMDMvNTc3LzQ4Ny8zNTc3NDg3Lm1wMw==",
@@ -724,11 +742,11 @@
         list.push({ id: 'artist_albums', type: 'ARTIST_ALBUMS', data: { title: 'Популярные альбомы', showPolicy: 'SHOW_AND_LOAD', viewAllAction: { deeplink: 'yandexmusic://artist/' + artistId + '/all/albums', weblink: '/artist/' + artistId + '/albums' }, source: { uri: '/artists/' + artistId + '/blocks/artist-albums', countWeb: 0, count: 0 } } });
       }
     } else if (path === 'artist-albums' && Array.isArray(body.items)) {
-      for (const id of ids) if (!body.items.some(item => idOf(item?.data?.album) === id || ((id.startsWith('990') || id.startsWith('989')) && normalizedName(item?.data?.album?.title) === normalizedName(albums.get(id)?.title)))) body.items.push(albumItem(albumDto(id, false, false)));
+      for (const id of ids) if (!body.items.some(item => idOf(item?.data?.album) === id || ((id !== '989000000400' || item?.data?.album?.contentRestrictions?.available !== false) && (id.startsWith('990') || id.startsWith('989')) && normalizedName(item?.data?.album?.title) === normalizedName(albums.get(id)?.title)))) body.items.push(albumItem(albumDto(id, false, false)));
     } else if ((path === 'direct-albums' || path === 'safe-direct-albums') && page === 0) {
       const list = Array.isArray(body) ? body : body.albums;
       if (!Array.isArray(list)) return;
-      const added = ids.filter(id => !list.some(album => idOf(album) === id || ((id.startsWith('990') || id.startsWith('989')) && normalizedName(album.title) === normalizedName(albums.get(id)?.title))));
+      const added = ids.filter(id => !list.some(album => idOf(album) === id || ((id !== '989000000400' || album.available !== false) && (id.startsWith('990') || id.startsWith('989')) && normalizedName(album.title) === normalizedName(albums.get(id)?.title))));
       for (const id of added) list.push(albumDto(id, false, false));
       list.sort((a, b) => Date.parse(b.releaseDate || '1970-01-01') - Date.parse(a.releaseDate || '1970-01-01'));
       if (body.pager && typeof body.pager.total === 'number') body.pager.total += added.length;
@@ -800,7 +818,9 @@
   }
   function trackMatchesSearch(queryWords, title, artists) {
     const plainTitle = String(title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '');
-    const baseWords = searchWords(plainTitle);
+    let baseWords = searchWords(plainTitle);
+    const isNoizeLake = normalizedName(plainTitle) === 'кооператив «лебединое озеро»' && (artists || []).some(a => String(a?.id || '') === '160970' || normalizedName(a?.name) === 'noize mc');
+    if (isNoizeLake) { baseWords = searchWords('лебединое озеро'); queryWords = queryWords.map(w => w === 'noise' ? 'noize' : w); }
     if (!queryWords.length || !baseWords.length || baseWords.some(word => !queryWords.includes(word))) return false;
     // A one-word title must be searched in full; partial substrings never match.
     const terms = new Set(searchWords([title, ...(artists || []).map(a => a?.name || '')].join(' ')));
@@ -837,6 +857,7 @@
         const native = item?.type === 'track' && item.track;
         if (!native) return false;
         if (String(native.id) === id) return true;
+        if (id === '989000000401' && native.available !== true) return false;
         const title = searchWords(String(native.title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '')).join(' ');
         const ours = searchWords(String(dto.title || '').replace(/\s*\((?:feat\.?|ft\.?)\s+[^)]*\)/giu, '')).join(' ');
         return title === ours && (native.artists || []).some(a => (dto.artists || []).some(b => String(a.id) === String(b.id)));
@@ -845,6 +866,10 @@
       if (added.length >= 5) break;
     }
     body.results.unshift(...added);
+    const special = added.find(item => String(item.track?.id) === '989000000401');
+    if (special && words.some(word => word === 'noize' || word === 'noise') && words.includes('mc') && Array.isArray(body.bestResults) && body.bestResults.some(item => item?.type === 'best_result_track' && item.best_result_track?.available !== true && (item.best_result_track?.artists || []).some(a => String(a?.id) === '160970') && normalizedName(item.best_result_track?.title) === normalizedName(special.track.title))) {
+      body.bestResults.unshift({type: 'best_result_track', best_result_track: special.track});
+    }
   }
   function sameAlbum(source, current) {
     if (!source || !current || normalizedName(source.title) !== normalizedName(current.title)) return false;
