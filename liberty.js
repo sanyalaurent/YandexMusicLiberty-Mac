@@ -9,6 +9,7 @@
     { name: 'FckCensorDataFork', url: 'https://raw.githubusercontent.com/d1343243423234/FckCensorData/main/list.json', tracks: Object.create(null), loading: false },
     { name: 'FckCensorDataKotzillac', url: 'https://raw.githubusercontent.com/kotzillac/FckCensorData/main/list.json', format: 'kotzillac', tracks: Object.create(null), loading: false },
     { name: 'FkCensorData', url: 'https://raw.githubusercontent.com/fcensor-data/FkCensorData/main/list_v2.json', format: 'split-storage-list', tracks: Object.create(null), loading: false },
+    { name: 'Mag1c3R', url: 'https://raw.githubusercontent.com/Mag1c3R/Yandex-Music-UnCensored-Data/main/extra.json', format: 'storage-list', allowedTemplate: 'raw.githubusercontent.com/Mag1c3R/Yandex-Music-UnCensored-Tracks/refs/heads/main/tracks/%%.mp3', tracks: Object.create(null), loading: false },
   ];
   const aliases = { '136947783': '145749448' };
   let tracks = Object.create(null);
@@ -73,6 +74,8 @@
     '40249951': 'https://lmusic.kz/api/stream/280999',
   };
   window.__YMLibertyGetTrackUrl = id => tracks[String(id)] || tracks[aliases[String(id)]] || individualTracks[String(id)] || null;
+  window.__YMLibertyGetExactTrackUrl = id => tracks[String(id)] || individualTracks[String(id)] || null;
+  window.__YMLibertyWaitForTrackIndex = () => startupReady;
   function combinedTracks() {
     const combined = Object.create(null);
     for (let index = databases.length - 1; index >= 0; index--) {
@@ -230,6 +233,7 @@
   const artistCache = new Map();
   let initialized = false;
   let primaryData = { sources: [] };
+  let magSources = [];
   let extraAlbums = [];
   let localAlbums = [];
   // Locally curated, identity-matched recordings; audio allowlist is exact, not a wildcard.
@@ -578,11 +582,12 @@
     const nextArtists = new Map();
     const nextNames = new Map();
     const nextMixed = new Map();
-    for (const source of Array.isArray(data.sources) ? data.sources : []) {
+    for (const source of [...(Array.isArray(data.sources) ? data.sources : []), ...magSources]) {
       const durations = new Map();
       const audioUrls = new Map();
       for (const storage of source.tracksStorages || []) {
-        if (!/^raw\.githubusercontent\.com\/fcensor-data\/FkCensorData_[0-9]{2}\/refs\/heads\/main\/tracks\/%%$/.test(String(storage.urlTemplate || '').replace(/^https:\/\//, ''))) continue;
+        const templateKey = String(storage.urlTemplate || '').replace(/^https:\/\//, '');
+        if (!/^raw\.githubusercontent\.com\/fcensor-data\/FkCensorData_[0-9]{2}\/refs\/heads\/main\/tracks\/%%$/.test(templateKey) && templateKey !== 'raw.githubusercontent.com/Mag1c3R/Yandex-Music-UnCensored-Tracks/refs/heads/main/tracks/%%.mp3') continue;
         for (const item of storage.trackIds || []) {
           const id = idOf(item);
           if (/^\d+$/.test(id)) {
@@ -593,21 +598,25 @@
         }
       }
       for (const [id, album] of Object.entries(source.albums || {})) {
-        if (!/^\d+$/.test(id) || !album || !album.title || !Array.isArray(album.artists) || !album.artists.length || !Array.isArray(album.volumes) || !album.volumes.length) continue;
+        if (!/^\d+$/.test(id) || !album || !Array.isArray(album.volumes) || !album.volumes.length) continue;
+        const completeIdentity = typeof album.title === 'string' && album.title.trim() && Array.isArray(album.artists) && album.artists.length;
+        if (!completeIdentity && (album.title || (Array.isArray(album.artists) && album.artists.length) || Number(id) >= 2000000000)) continue;
+        // For metadata-free source albums, the live Yandex response provides the album identity.
         // Synthetic albums require complete, playable synthetic tracks. Existing albums stay untouched.
         const entries = album.volumes.flat().map(idOf);
         if (!entries.length) continue;
-        if (Number(id) < 2000000000 && album.title && album.artists.length) {
+        if (Number(id) < 2000000000) {
           const replacements = new Map();
           for (const trackId of entries) {
             const record = source.tracks?.[trackId];
             const url = audioUrls.get(trackId);
-            if (record?.title && url && Number.isFinite(durations.get(trackId))) {
+            if (record?.title && url && Number.isFinite(durations.get(trackId)) && (completeIdentity || (Number(trackId) >= 600000001000000 && Array.isArray(record.artists) && record.artists.length && record.artists.every(a => /^\d+$/.test(String(a?.id || '')))))) {
               replacements.set(trackId, { ...record, durationMs: durations.get(trackId), albumId: id, url });
             }
           }
-          if (replacements.size) nextMixed.set(id, { album, replacements });
+          if (replacements.size && !nextMixed.has(id)) nextMixed.set(id, { album, replacements });
         }
+        if (!completeIdentity) continue;
         if (entries.some(trackId => Number(trackId) < 600000001000000 || !durations.has(trackId) || !source.tracks?.[trackId]?.title)) continue;
         nextAlbums.set(id, album);
         for (const artist of album.artists) {
@@ -643,7 +652,7 @@
     mixedCandidates = nextMixed;
     for (const [albumId, verified] of verifiedAlbums) {
       const candidate = mixedCandidates.get(albumId);
-      if (!candidate || !sameAlbum(candidate.album, verified.api)) {
+      if (!candidate || !compatibleAlbum(candidate, verified.api)) {
         verifiedAlbums.delete(albumId);
         for (const [trackId, track] of recoveredTracks) if (track.albumId === albumId) recoveredTracks.delete(trackId);
         continue;
@@ -652,7 +661,7 @@
       for (const [trackId, track] of recoveredTracks) {
         if (track.albumId !== albumId) continue;
         const current = candidate.replacements.get(trackId);
-        if (current) recoveredTracks.set(trackId, current);
+        if (current && compatibleTrack(candidate, verified.api, current)) recoveredTracks.set(trackId, current);
         else recoveredTracks.delete(trackId);
       }
     }
@@ -668,6 +677,19 @@
       console.log('[YMLiberty] restore metadata error ' + String(error));
     } finally { initialized = true; }
   }
+  async function refreshMagSources() {
+    try {
+      const url = 'https://raw.githubusercontent.com/Mag1c3R/Yandex-Music-UnCensored-Data/main/extra.json';
+      const response = await originalFetch(url + '?t=' + Date.now(), { credentials: 'omit' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await originalJson.call(response);
+      if (!Array.isArray(data.sources) || data.sources.length > 10) throw new Error('invalid sources');
+      magSources = data.sources;
+      buildState(primaryData);
+    } catch (error) { console.log('[YMLiberty] additional catalog error ' + String(error)); }
+  }
+  refreshMagSources();
+  setInterval(refreshMagSources, 300000);
   const initialization = refresh();
   setInterval(refresh, 300000);
   refreshExtra();
@@ -679,7 +701,7 @@
   }
   function albumDto(id, withTracks, rich) {
     const verified = verifiedAlbums.get(String(id));
-    const album = albums.get(String(id)) || verified?.source;
+    const album = albums.get(String(id)) || (verified ? { ...verified.source, ...verified.api, volumes: verified.source.volumes } : null);
     if (!album) return null;
     const count = album.volumes.reduce((total, volume) => total + volume.length, 0);
     const result = {
@@ -849,7 +871,8 @@
       }
     }
     const added = [];
-    for (const [id, track] of tracks) {
+    const searchableTracks = new Map([...recoveredTracks, ...tracks]);
+    for (const [id, track] of searchableTracks) {
       if (!trackMatchesSearch(words, track.title, track.artists)) continue;
       const dto = trackDto(id);
       if (!dto) continue;
@@ -877,10 +900,20 @@
     const actual = (current.artists || []).map(artist => String(artist?.id || '')).sort();
     return expected.length > 0 && expected.every(id => /^\d+$/.test(id)) && JSON.stringify(expected) === JSON.stringify(actual);
   }
-  async function isAudioReachable(url) {
+  function compatibleAlbum(candidate, actual) {
+    if (!candidate || !actual || !/^\d+$/.test(String(actual.id || '')) || !actual.title || !Array.isArray(actual.artists) || !actual.artists.length || actual.artists.some(a => !/^\d+$/.test(String(a?.id || '')))) return false;
+    if (candidate.album.title && Array.isArray(candidate.album.artists) && candidate.album.artists.length) return sameAlbum(candidate.album, actual);
+    return !candidate.album.title && (!candidate.album.artists || candidate.album.artists.length === 0);
+  }
+  function compatibleTrack(candidate, actual, track) {
+    if (candidate.album.title && candidate.album.artists?.length) return true;
+    const artists = new Set((track.artists || []).map(a => String(a?.id || '')));
+    return artists.size > 0 && actual.artists.every(a => artists.has(String(a.id)));
+  }
+  async function isAudioReachable(url, timeoutMs = 3000) {
     if ((checkedAudio.get(url) || 0) > Date.now()) return true;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await originalFetch(url, { method: 'HEAD', credentials: 'omit', signal: controller.signal });
       if (!response.ok) return false;
@@ -893,12 +926,12 @@
   }
   async function restoreMixedAlbum(id, body, rich) {
     const candidate = mixedCandidates.get(String(id));
-    if (!candidate || !body || body.error || String(body.id) !== String(id) || !sameAlbum(candidate.album, body) || !Array.isArray(body.volumes)) return;
+    if (!candidate || !body || body.error || String(body.id) !== String(id) || !compatibleAlbum(candidate, body) || !Array.isArray(body.volumes)) return;
     const existing = new Map(body.volumes.flat().filter(item => item && typeof item === 'object').map(item => [idOf(item), item]));
     const pending = [];
     for (const volume of candidate.album.volumes) for (const entry of volume) {
       const trackId = idOf(entry);
-      if (existing.has(trackId) || !candidate.replacements.has(trackId)) continue;
+      if (existing.has(trackId) || !candidate.replacements.has(trackId) || !compatibleTrack(candidate, body, candidate.replacements.get(trackId))) continue;
       pending.push(trackId);
     }
     if (!pending.length) return;
@@ -924,6 +957,53 @@
     body.trackCount = volumes.reduce((total, volume) => total + volume.length, 0);
     console.log('[YMLiberty] restored album tracks=' + reachable.length);
   }
+  // Only restore an existing server DTO when a database maps exactly the same ID.
+  // Aliases and metadata-based guesses are intentionally excluded.
+  async function restoreExactTracks(entries) {
+    if (!Array.isArray(entries) || typeof window.__YMLibertyGetExactTrackUrl !== 'function') return;
+    if (entries.some(track => track && track.available === false) && typeof window.__YMLibertyWaitForTrackIndex === 'function') await window.__YMLibertyWaitForTrackIndex();
+    const groups = new Map();
+    for (const track of entries) {
+      if (!track || typeof track !== 'object' || track.available !== false) continue;
+      const id = idOf(track.id);
+      if (!/^[0-9]{1,14}$/.test(id)) continue;
+      const url = window.__YMLibertyGetExactTrackUrl(id);
+      if (typeof url !== 'string' || !url.startsWith('https://')) continue;
+      if (!groups.has(id)) groups.set(id, { url, tracks: [] });
+      groups.get(id).tracks.push(track);
+    }
+    const jobs = [...groups.values()];
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(12, jobs.length) }, async () => {
+      while (next < jobs.length) {
+        const {url, tracks} = jobs[next++];
+        if (!await isAudioReachable(url, 1500)) continue;
+        for (const track of tracks) {
+          track.available = true;
+          track.availableForPremiumUsers = true;
+          track.availableFullWithoutPermission = true;
+        }
+      }
+    }));
+  }
+  function searchTrackDtos(body) {
+    if (!body || typeof body !== 'object') return [];
+    const out = [];
+    for (const item of body.results || []) if (item?.type === 'track' && item.track) out.push(item.track);
+    for (const item of body.bestResults || []) if (item?.type === 'best_result_track' && item.best_result_track) out.push(item.best_result_track);
+    if (Array.isArray(body.tracks?.results)) out.push(...body.tracks.results);
+    return out;
+  }
+  function playlistOrWaveTracks(parts, body) {
+    if (!body || typeof body !== 'object') return null;
+    const playlist = (parts[0] === 'playlist' && parts.length === 2) ||
+      (parts[0] === 'users' && parts.length === 4 && parts[2] === 'playlists' && /^\d+$/.test(parts[3]));
+    if (playlist && Array.isArray(body.tracks)) return body.tracks.map(item => item?.track && typeof item.track === 'object' ? item.track : item);
+    const wave = parts[0] === 'rotor' && ((parts[1] === 'session' && (parts.length === 3 && parts[2] === 'new' || parts.length === 4 && ['tracks', 'clone'].includes(parts[3]))) ||
+      (parts[1] === 'combined' && parts[2] === 'session' && (parts.length === 4 && parts[3] === 'new' || parts.length === 5 && parts[4] === 'next')));
+    if (wave && Array.isArray(body.sequence)) return body.sequence.map(item => item?.track).filter(Boolean);
+    return null;
+  }
   const previousJson = Response.prototype.json;
   Response.prototype.json = async function () {
     const data = await previousJson.call(this);
@@ -937,14 +1017,23 @@
         const hint = url.searchParams.get('richTracks');
         const rich = hint === 'true' || (hint !== 'false' && (body?.volumes || []).some(volume => volume.some(track => track && typeof track === 'object' && typeof track.title === 'string')));
         await restoreMixedAlbum(parts[1], body, rich);
+        await restoreExactTracks((body?.volumes || []).flat());
         return data;
       }
       if (parts[0] === 'search') {
         await waitForMetadata();
+        await restoreExactTracks(searchTrackDtos(bodyOf(data)));
         await restoreArtistSearch(url, bodyOf(data));
         await restoreTrackSearch(url, bodyOf(data));
         return data;
       }
+      if (parts[0] === 'tracks') {
+        const body = bodyOf(data);
+        await restoreExactTracks(Array.isArray(body) ? body : [body]);
+        return data;
+      }
+      const nested = playlistOrWaveTracks(parts, bodyOf(data));
+      if (nested) { await restoreExactTracks(nested); return data; }
       if (parts[0] !== 'artists' || !/^\d+$/.test(parts[1] || '')) return data;
       const sub = parts[2] === 'blocks' ? parts[3] : parts[2];
       if (!['skeletons', 'direct-albums', 'safe-direct-albums', 'artist-albums'].includes(sub)) return data;
